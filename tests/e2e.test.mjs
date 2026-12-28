@@ -799,7 +799,7 @@ test("editor de deck: trocar de deck com alterações pergunta se salva; deck no
   await adicionarVeiler();
   await page.selectOption(".de-deck", { label: "Segundo" });
   await page.click("[role=alertdialog] button:has-text('Sim')");
-  assert.equal(await page.textContent(".de-main .de-total"), "0");
+  await page.waitForFunction(() => document.querySelector(".de-main .de-total")?.textContent === "0");
   const primeiro = (await guardados())[0];
   assert.deepEqual(primeiro.main, [14558127, 97268402]);
   assert.equal(primeiro.formato, "OCG");
@@ -832,6 +832,78 @@ test("editor de deck: Genesys mostra pontos no lugar da banlist, soma as três p
   assert.ok((await page.textContent(".de-mensagem")).includes("não entram no Genesys"));
   assert.equal(await page.textContent(".de-extra .de-total"), "0");
   await page.evaluate(() => localStorage.removeItem("cartas-decks"));
+});
+
+test("editor de deck: excluir apaga também na conta; sem rede, apaga na próxima vez e o deck não volta", async () => {
+  // conta simulada: nenhum pedido chega ao Supabase de verdade
+  const usuario = { id: "00000000-0000-4000-8000-000000000001", aud: "authenticated", role: "authenticated", email: "teste@example.com" };
+  const linha = (id, nome) => ({ id, nome, main: [14558127], extra: [], side: [], atualizado_em: "2026-01-01T00:00:00Z" });
+  let naConta = [linha("conta-a", "Deck A"), linha("conta-b", "Deck B")];
+  let semRede = false;
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+  const supabase = /https:\/\/[a-z]+\.supabase\.co\//;
+  const responder = async (r) => {
+    const pedido = r.request();
+    const url = new globalThis.URL(pedido.url());
+    const json = (body) => r.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify(body) });
+    if (pedido.method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+    if (url.pathname.startsWith("/auth/")) return json(usuario);
+    if (url.pathname !== "/rest/v1/decks") return json(url.pathname.includes("/rpc/") ? false : []);
+    if (pedido.method() === "DELETE") {
+      if (semRede) return r.abort();
+      const ids = url.searchParams.get("id");
+      naConta = naConta.filter((d) => !ids.includes(d.id));
+      return r.fulfill({ status: 204, headers: cors });
+    }
+    return json(naConta);
+  };
+  const excluirAberto = async () => {
+    await page.click(".de-opcoes .popover-botao");
+    await page.click(".de-botoes button:has-text('Excluir')");
+    await page.click(".de-botoes button:has-text('Confirmar exclusão')");
+  };
+  const nomes = () => page.$$eval(".de-deck option", (o) => o.map((x) => x.textContent.replace(" (padrão)", "")));
+  const esperar = async (ok, motivo) => {
+    for (let i = 0; i < 50 && !(await ok()); i++) await page.waitForTimeout(100);
+    assert.ok(await ok(), motivo);
+  };
+  await page.route(supabase, responder);
+  try {
+    await page.evaluate((user) => {
+      const expires_at = Math.floor(Date.now() / 1000) + 86_400;
+      localStorage.setItem("sb-spgphpwnnvympqeejsaq-auth-token", JSON.stringify({ access_token: "a.b.c", refresh_token: "r", token_type: "bearer", expires_in: 86_400, expires_at, user }));
+    }, usuario);
+    await abrirEditorCom({ nome: "Deck A", contaId: "conta-a", main: [14558127], extra: [] });
+    await esperar(async () => (await nomes()).includes("Deck B"), "o deck da conta desce para o aparelho");
+    await excluirAberto();
+    await esperar(() => naConta.length === 1, "o deck excluído continua na conta");
+    assert.equal(naConta[0].id, "conta-b");
+    // sem rede: sai daqui, continua na conta por enquanto e não volta ao abrir de novo
+    semRede = true;
+    await esperar(async () => (await nomes()).join() === "Deck B", "o outro deck fica aberto");
+    await excluirAberto();
+    await esperar(async () => (await nomes()).join() === "Nenhum deck", "o deck sai do aparelho");
+    const reabrir = async () => {
+      const lidos = page.waitForResponse((x) => x.url().includes("/rest/v1/decks") && x.request().method() === "GET");
+      await page.goto(URL);
+      await page.waitForSelector(".menu-btn");
+      await page.click(".menu-btn:has-text('Editor de Deck')");
+      await page.waitForSelector(".deck-editor", { timeout: 60_000 });
+      await lidos;
+      await page.waitForTimeout(300);
+    };
+    await reabrir();
+    assert.deepEqual(await nomes(), ["Nenhum deck"]);
+    assert.equal(naConta.length, 1);
+    semRede = false;
+    await reabrir();
+    await esperar(() => naConta.length === 0, "a exclusão pendente chega à conta");
+    assert.deepEqual(await nomes(), ["Nenhum deck"]);
+  } finally {
+    await page.evaluate(() => ["cartas-decks", "sb-spgphpwnnvympqeejsaq-auth-token"].forEach((k) => localStorage.removeItem(k)));
+    await page.goto(URL);
+    await page.unroute(supabase, responder);
+  }
 });
 
 test("teste de jogo: Teste de Mão compra 5 de um Deck embaralhado, comprar, invocar pelo menu e Esc volta ao editor", async () => {
