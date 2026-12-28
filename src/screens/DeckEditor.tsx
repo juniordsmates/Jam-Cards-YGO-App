@@ -617,16 +617,7 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
       title={testando ? (avancado && podeAvancado ? t("Teste Avançado") : t("Teste de Combo Manual")) : t("Editor de Deck")}
       accent="magenta"
       onBack={onBack}
-      actions={
-        testando ? (
-          seletorFormato
-        ) : (
-          <button className="ghost-btn de-teste" disabled={!trabalho?.main.length} onClick={() => setEscolhendoTeste(true)} title={t("Testar este deck")}>
-            <CartaViradaIcon />
-            {t("Teste")}
-          </button>
-        )
-      }
+      actions={testando && seletorFormato}
       plain
     >
       {!ready ? (
@@ -723,6 +714,10 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
                       </ul>
                     </Popover>
                   )}
+                  <button className="ghost-btn de-teste" disabled={!trabalho?.main.length} onClick={() => setEscolhendoTeste(true)} title={t("Testar este deck")}>
+                    <CartaViradaIcon />
+                    {t("Testes")}
+                  </button>
                   {seletorFormato}
                 </span>
               </div>

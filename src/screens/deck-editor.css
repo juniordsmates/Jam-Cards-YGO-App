@@ -166,7 +166,7 @@
   background: linear-gradient(180deg, color-mix(in srgb, var(--roxo) 10%, var(--panel)), var(--panel));
 }
 
-/* linha do deck: seleção, engrenagem com as opções e, à direita, pontos, avisos e formato */
+/* linha do deck: seleção, engrenagem com as opções e, à direita, pontos, avisos, "Testes" e formato */
 .de-titulo {
   display: flex;
   flex-wrap: wrap;
@@ -194,6 +194,8 @@
 
 .de-situacao {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
   margin-left: auto;
@@ -215,6 +217,21 @@
 
 .de-pontos-acima {
   color: var(--red);
+}
+
+/* a carta virada cabe na altura dos outros botões da linha */
+.de-teste {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 3px;
+  font-weight: 700;
+  color: var(--magenta);
+}
+
+.de-teste svg {
+  width: auto;
+  height: 26px;
 }
 
 .de-formato .popover-botao {
@@ -440,28 +457,6 @@
   }
 }
 
-/* "Teste": quadrado com o dobro da altura do cabeçalho. Ele desce sobre o canto vazio do painel de
-   busca, para não aumentar o topo */
-.screen-header > .ghost-btn.de-teste {
-  position: relative;
-  z-index: 5;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  width: 68px;
-  height: 68px;
-  margin-bottom: -34px;
-  padding: 4px;
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: var(--magenta);
-}
-
-.de-teste svg {
-  width: auto;
-  height: 42px;
-}
-
 .de-opcao {
   display: grid;
   gap: 4px;
@@ -496,22 +491,7 @@
   cursor: pointer;
 }
 
-/* uma coluna: não há painel de busca ao lado, então o botão "Teste" fica dentro do cabeçalho */
 @media (max-width: 1100px) {
-  .screen-header > .ghost-btn.de-teste {
-    order: 0;
-    flex: none;
-    flex-direction: row;
-    width: auto;
-    height: 40px;
-    margin: 0;
-    padding: 2px 10px;
-  }
-
-  .de-teste svg {
-    height: 32px;
-  }
-
   /* os blocos ficam um abaixo do outro, inteiros: quem rola é a tela */
   .deck-editor {
     align-content: start;

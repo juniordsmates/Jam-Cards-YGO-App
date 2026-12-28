@@ -3052,7 +3052,7 @@ export const EN: Record<string, string> = {
   "Aceita cartas que ainda não saíram no formato escolhido. Proibidas, limitadas e semi-limitadas continuam valendo.": "Allows cards not yet released in the chosen format. Forbidden, Limited and Semi-Limited still apply.",
   "Desativar limite de cartas não lançadas": "Turn off the limit on unreleased cards",
   "Testar este deck": "Test this deck",
-  "Teste": "Test",
+  "Testes": "Tests",
   "Lista de pontos de {0}": "Point list as of {0}",
   "{0} / {1} pontos": "{0} / {1} points",
   "Avisos do deck": "Deck warnings",
