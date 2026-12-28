@@ -960,7 +960,7 @@
 
 /* as mãos não encolhem (as cartas não invadem o campo) */
 .tj-mesa-avancada .tj-mao,
-.tj-mesa-avancada .tj-mao-linha {
+.tj-mao-linha {
   flex-shrink: 0;
 }
 
@@ -1270,9 +1270,9 @@
 .tj-prob-avancadas {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 150px;
-  overflow-y: auto;
+  gap: 4px 16px;
+  max-width: 100%;
+  overflow-x: auto;
   padding: 4px 10px;
   border: 1px solid rgb(255 255 255 / 0.12);
   border-radius: 10px;
@@ -1320,4 +1320,67 @@
 
 .tj-prob-avancadas .tags-note {
   color: rgb(232 230 244 / 0.7);
+}
+
+/*
+ * Computador: tudo cabe na mesa, sem rolar. A mão e as probabilidades ocupam o que precisam, e o
+ * campo (zonas quadradas) usa a altura que sobra. Só em janelas muito baixas a mesa rola.
+ */
+@media (min-width: 1101px) {
+  .teste-jogo:not(.sim) .tj-campo-area {
+    container-type: size;
+    display: grid;
+    align-content: center;
+    flex: 1;
+    min-height: 220px;
+  }
+
+  /* largura = 7 zonas + 6 espaços, com a zona tirada da altura: 3 linhas (5 no Teste Avançado) */
+  .teste-jogo:not(.sim) .tj-campo {
+    max-width: calc((100cqh - 2 * 8px) / 3 * 7 + 6 * 8px);
+  }
+
+  .teste-jogo:not(.sim) .tj-mesa-avancada .tj-campo {
+    max-width: calc((100cqh - 4 * 6px) / 5 * 7 + 6 * 6px);
+  }
+
+  /* mão sempre em uma fileira: com muitas cartas, elas encolhem */
+  .teste-jogo:not(.sim) .tj-mao {
+    flex-wrap: nowrap;
+  }
+
+  .teste-jogo:not(.sim) .tj-mesa:not(.tj-mesa-avancada) .tj-mao {
+    min-height: 0;
+  }
+
+  .teste-jogo:not(.sim) .tj-mao-carta {
+    flex: 0 1 clamp(56px, min(7vw, 12vh), 140px);
+    min-width: 0;
+  }
+
+  .teste-jogo:not(.sim) .tj-mesa-avancada .tj-mao-carta {
+    flex-basis: clamp(40px, min(4.4vw, 7vh), 92px);
+  }
+
+  .teste-jogo:not(.sim) .tj-mesa .tj-mao .tj-carta {
+    width: 100%;
+  }
+
+  /* nome, 5 ou 6 cartas e fechar à esquerda da tabela */
+  .tj-prob-avancadas {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .tj-prob-av-cab {
+    display: grid;
+    grid-template-columns: auto auto;
+    flex: none;
+  }
+
+  .tj-prob-av-cab .left-tabs {
+    order: 1;
+    grid-column: 1 / -1;
+    grid-template-columns: 1fr;
+  }
 }
