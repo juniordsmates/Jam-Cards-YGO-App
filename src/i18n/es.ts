@@ -3052,7 +3052,7 @@ export const ES: Record<string, string> = {
   "Aceita cartas que ainda não saíram no formato escolhido. Proibidas, limitadas e semi-limitadas continuam valendo.": "Acepta cartas que aún no salieron en el formato elegido. Prohibidas, limitadas y semilimitadas siguen vigentes.",
   "Desativar limite de cartas não lançadas": "Desactivar el límite de cartas no lanzadas",
   "Testar este deck": "Probar este deck",
-  "Teste": "Prueba",
+  "Testes": "Pruebas",
   "Lista de pontos de {0}": "Lista de puntos del {0}",
   "{0} / {1} pontos": "{0} / {1} puntos",
   "Avisos do deck": "Avisos del deck",
