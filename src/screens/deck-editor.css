@@ -21,7 +21,7 @@
   box-shadow: var(--shadow);
 }
 
-/* coluna da esquerda: dois blocos (opções do deck em cima, a carta embaixo) */
+/* coluna da esquerda: a carta em foco na altura toda (com o bloco do teste de combo, quando há) */
 .de-left {
   min-height: 0;
   display: flex;
@@ -35,11 +35,6 @@
   gap: 10px;
 }
 
-.de-opcoes {
-  flex: none;
-  max-height: 55%;
-}
-
 .de-carta {
   flex: 1;
 }
@@ -49,17 +44,36 @@
   font-size: 0.9rem;
 }
 
+/* a imagem encolhe em tela baixa; o texto fica com o resto da altura e rola por dentro */
+.de-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .de-preview img {
   display: block;
-  width: 100%;
+  max-width: 100%;
+  max-height: 45%;
+  margin: 0 auto;
+  aspect-ratio: 59 / 86;
   border-radius: 8px;
 }
 
 .de-preview-texto {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
   margin-top: 8px;
+  font-size: 0.85rem;
+}
+
+.de-preview-texto button {
+  padding: 4px 10px;
   font-size: 0.8rem;
 }
 
@@ -68,11 +82,15 @@
 }
 
 .de-preview-texto p {
+  flex: 1;
+  min-height: 0;
+  align-self: stretch;
   margin: 4px 0 0;
-  max-height: 180px;
+  padding-right: 4px;
   overflow-y: auto;
+  font-size: 0.92rem;
   white-space: pre-line;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .de-controles {
@@ -82,7 +100,7 @@
 }
 
 .de-controles select,
-.de-controles input,
+.de-controles input:not([type]),
 .de-controles textarea,
 .de-busca input,
 .de-busca select {
@@ -128,10 +146,14 @@
   border-radius: 8px;
 }
 
-.de-avisos {
+.de-avisos .popover-botao {
+  color: var(--red);
+}
+
+.de-avisos ul {
   margin: 0;
   padding-left: 16px;
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   color: var(--red);
 }
 
@@ -144,12 +166,82 @@
   background: linear-gradient(180deg, color-mix(in srgb, var(--roxo) 10%, var(--panel)), var(--panel));
 }
 
+/* linha do deck: seleção, engrenagem com as opções e, à direita, pontos, avisos e formato */
 .de-titulo {
-  font-family: var(--font-display);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
 }
 
-.de-titulo small {
-  font-family: inherit;
+.de-titulo > small {
+  color: var(--text-dim);
+}
+
+.de-deck {
+  min-width: 0;
+  max-width: min(340px, 60%);
+  padding: 5px 8px;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+  text-overflow: ellipsis;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.de-situacao {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.de-opcoes .popover-painel {
+  width: min(320px, 86vw);
+}
+
+.de-mensagem {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+}
+
+.de-pontos {
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+
+.de-pontos-acima {
+  color: var(--red);
+}
+
+.de-formato .popover-botao {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--on-accent);
+  background: var(--magenta);
+  border-color: var(--magenta);
+}
+
+.de-formatos {
+  display: grid;
+  gap: 6px;
+}
+
+.de-formatos button {
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.de-formatos .active {
+  border-color: var(--magenta);
+}
+
+.de-formatos small {
   color: var(--text-dim);
 }
 
@@ -348,49 +440,45 @@
   }
 }
 
-/* cabeçalho: Teste de Jogo à esquerda do TCG/OCG */
-.de-topo {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.de-teste {
-  padding: 8px 14px;
+/* "Teste": quadrado com o dobro da altura do cabeçalho. Ele desce sobre o canto vazio do painel de
+   busca, para não aumentar o topo */
+.screen-header > .ghost-btn.de-teste {
+  position: relative;
+  z-index: 5;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 68px;
+  height: 68px;
+  margin-bottom: -34px;
+  padding: 4px;
+  font-size: 0.74rem;
   font-weight: 700;
   color: var(--magenta);
 }
 
-/* TCG/OCG com "Desativar limite de cartas" logo abaixo */
-.de-formato {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+.de-teste svg {
+  width: auto;
+  height: 42px;
 }
 
-.de-sem-limite {
+.de-opcao {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+
+.de-nao-lancadas {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.74rem;
-  color: var(--text-dim);
-  white-space: nowrap;
+  font-size: 0.8rem;
   cursor: pointer;
 }
 
 /* estoque de cartas: cópia além das que o usuário possui (ou sem cópia livre, na busca) */
 .de-sem-estoque img {
   filter: brightness(0.45) saturate(0.6);
-}
-
-.de-estoque {
-  padding: 4px 6px;
-  font: inherit;
-  font-size: 0.74rem;
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: 8px;
 }
 
 /* "Importar deck list": botão de arquivo com o input invisível por cima */
@@ -408,18 +496,68 @@
   cursor: pointer;
 }
 
-/* smartphone: botões de teste e formato quebram linha no cabeçalho */
+/* uma coluna: não há painel de busca ao lado, então o botão "Teste" fica dentro do cabeçalho */
+@media (max-width: 1100px) {
+  .screen-header > .ghost-btn.de-teste {
+    order: 0;
+    flex: none;
+    flex-direction: row;
+    width: auto;
+    height: 40px;
+    margin: 0;
+    padding: 2px 10px;
+  }
+
+  .de-teste svg {
+    height: 32px;
+  }
+
+  /* os blocos ficam um abaixo do outro, inteiros: quem rola é a tela */
+  .deck-editor {
+    align-content: start;
+  }
+
+  .de-left,
+  .de-bloco,
+  .de-busca,
+  .de-centro {
+    min-height: auto;
+    overflow: visible;
+  }
+
+  .de-preview img {
+    max-height: none;
+  }
+}
+
+/* tablet: a carta em foco com o texto ao lado da imagem */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .de-preview {
+    flex-direction: row;
+    gap: 14px;
+    height: 230px;
+  }
+
+  .de-preview img {
+    margin: 0;
+    height: 100%;
+  }
+}
+
+/* celular: os painéis da linha do deck usam a largura dela, não a do botão */
 @media (max-width: 760px) {
-  .de-topo {
-    flex-wrap: wrap;
-    gap: 8px;
+  .de-titulo {
+    position: relative;
   }
 
-  .de-teste {
-    white-space: nowrap;
+  .de-titulo .popover {
+    position: static;
   }
 
-  .de-formato {
-    align-items: flex-start;
+  .de-titulo .popover-painel {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
   }
 }

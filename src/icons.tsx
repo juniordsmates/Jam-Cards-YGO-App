@@ -25,6 +25,31 @@ export const DeckIcon = () => (
   </svg>
 );
 
+/** carta virada para baixo: moldura e espiral do verso, em desenho próprio */
+export const CartaViradaIcon = () => (
+  <svg viewBox="0 0 59 86" aria-hidden>
+    <rect x="1" y="1" width="57" height="84" rx="4" fill="#c98a3c" stroke="#5a3210" strokeWidth="2" />
+    <rect x="6" y="6" width="47" height="74" rx="2" fill="#7a4216" />
+    <ellipse cx="29.5" cy="43" rx="20" ry="31" fill="#4a2408" />
+    <ellipse cx="29.5" cy="43" rx="13" ry="21" fill="#1c0d04" />
+    <path
+      d="M29.5 43c0-4 6-4 6 2 0 8-13 8-13-3 0-14 21-14 21 4 0 21-29 21-29-5 0-13 7-24 15-24"
+      fill="none"
+      stroke="#e0a45a"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+export const GearIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="3.2" />
+    <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" />
+    <circle cx="12" cy="12" r="6.4" />
+  </svg>
+);
+
 export const CollectionIcon = () => (
   <svg {...base}>
     <rect x="3" y="10" width="18" height="11" rx="2" />

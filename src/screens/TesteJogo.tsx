@@ -49,7 +49,7 @@ import VincularArquetipos from "../components/VincularArquetipos";
 import PassosOrdenaveis from "../components/PassosOrdenaveis";
 import { temRecursosAvancados, useConta } from "../db/conta";
 import { salvarComboLocal } from "../db/combosLocais";
-import { FORMATS, legalIn, type GameFormat } from "../db/legality";
+import { FORMATS, legalIn, type FormatoDeck } from "../db/legality";
 import { useCardDb } from "../db/cardStore";
 import { indiceDeRespostas, usoEmTorneio } from "../db/respostas";
 import { avaliarGuia, combosDoDeck, passosDaLinha, type EstadoGuia } from "../db/guiaCombo";
@@ -112,7 +112,7 @@ export default function TesteJogo({
   extra: number[];
   byId: Map<number, Card>;
   /** formato do editor: banlist dos selos nas cartas */
-  formato?: GameFormat;
+  formato?: FormatoDeck;
   onFechar: () => void;
   /** deck temporário de um combo: "Importar Deck" leva o deck a Meus decks (devolve o nome usado) */
   onImportar?: () => string;

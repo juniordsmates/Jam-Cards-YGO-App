@@ -1,4 +1,4 @@
-import { releasedIn, type GameFormat } from "./legality";
+import { banIn, releasedIn, type FormatoDeck } from "./legality";
 import type { BanStatus, Card } from "./types";
 import { t } from "../i18n";
 import { categoriasManuais } from "./categoriasManuais";
@@ -36,9 +36,8 @@ export function papeisDa(c: Card): Papel[] {
 }
 
 /** Situação na banlist do formato; "Não lançada" quando a carta não existe nele */
-export function banNoFormato(c: Card, formato: GameFormat): BanStatus | "fora" | undefined {
-  if (!releasedIn(c, formato)) return "fora";
-  return formato === "TCG" ? c.ban?.tcg : c.ban?.ocg;
+export function banNoFormato(c: Card, formato: FormatoDeck): BanStatus | "fora" | undefined {
+  return releasedIn(c, formato) ? banIn(c, formato) : "fora";
 }
 
 /** Quantas cartas de cada papel há na lista (só os papéis presentes) e quantas não têm nenhum */

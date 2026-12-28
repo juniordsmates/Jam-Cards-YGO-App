@@ -36,7 +36,6 @@ type Props = {
   /** busca o arquétipo (com cartas de suporte) */
   onArchetype: (name: string) => void;
   meta?: Overlay["meta"];
-  genesys?: Overlay["genesys"];
   relations: RelationIndex | null;
   cards: Card[];
   byId: Map<number, Card>;
@@ -60,7 +59,6 @@ export default function CardDetail({
   isArchetype,
   onArchetype,
   meta,
-  genesys,
   relations,
   cards,
   byId,
@@ -305,7 +303,6 @@ export default function CardDetail({
 
       <CardInfo
         card={card}
-        genesysPoints={genesys?.[card.id]}
         onTreatedAs={(name) => onReference(name, findCard(name))}
       />
 

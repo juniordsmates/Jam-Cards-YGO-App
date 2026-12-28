@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { cardImage } from "../db/images";
-import { legalIn, type GameFormat } from "../db/legality";
+import { legalIn, type FormatoDeck } from "../db/legality";
 import { ehExtra } from "../db/decks";
 import { archetypeKey, normalize } from "../db/search";
 import { bilingualName, categoryOf, displayName, type Card } from "../db/types";
@@ -21,7 +21,7 @@ export default function AdicionarCarta({
   onFechar,
 }: {
   cards: Card[];
-  formato: GameFormat;
+  formato: FormatoDeck;
   /** comoAcao: Invocar/Ativar (o oponente age) em vez de só colocar */
   onAdicionar: (card: Card, destino: Destino, comoAcao: boolean) => void;
   onFechar: () => void;

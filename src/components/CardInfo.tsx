@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
+import { usePontosGenesys } from "../db/genesys";
 import type { Card } from "../db/types";
 import { t, LOCALE } from "../i18n";
 
 type Props = {
   card: Card;
-  /** pontos no formato Genesys (só cartas com pontos) */
-  genesysPoints?: number;
   onTreatedAs?: (name: string) => void;
 };
 
@@ -20,7 +19,8 @@ const MD_RARITY: Record<string, string> = {
 };
 
 /** Dados de catálogo: lançamento, formatos, raridade no Master Duel, popularidade… */
-export default function CardInfo({ card, genesysPoints, onTreatedAs }: Props) {
+export default function CardInfo({ card, onTreatedAs }: Props) {
+  const genesysPoints = usePontosGenesys().de(card);
   const rows: [string, ReactNode][] = [];
   if (card.tcgDate) rows.push([t("Lançamento TCG"), date(card.tcgDate)]);
   if (card.ocgDate) rows.push([t("Lançamento OCG"), date(card.ocgDate)]);
