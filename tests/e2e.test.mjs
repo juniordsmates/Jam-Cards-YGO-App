@@ -667,23 +667,28 @@ test("respostas: passos mostram as interrupções do oponente, com opção de es
   await reset();
 });
 
-test("editor de deck: selos de banlist e classificação, adicionar pela busca, Extra e salvar (sem Side, Importar, Exportar ou Limpar)", async () => {
+test("editor de deck: selos de banlist e classificação, adicionar pela busca, Extra, Side e salvar", async () => {
   // Ash x2, Pote da Ganância e Accesscode Talker no Extra
   await abrirEditorCom({ nome: "Teste", main: [14558127, 14558127, 55144522], extra: [86066372] });
   await page.waitForSelector(".de-main .de-thumb");
   const total = (parte) => page.textContent(`.de-${parte} .de-total`);
   assert.equal(await total("main"), "3");
   assert.equal(await total("extra"), "1");
-  assert.equal(await page.$(".de-side"), null);
-  // sem Importar, Exportar e Limpar; opções do deck num bloco separado da carta
+  assert.equal(await total("side"), "0");
+  // sem Importar, Exportar e Limpar; as opções do deck ficam na engrenagem, ao lado do nome
+  assert.equal(await page.$(".de-botoes"), null);
+  await page.click(".de-opcoes .popover-botao");
   const botoes = await page.$$eval(".de-botoes button", (b) => b.map((x) => x.textContent));
   // (o "Importar deck list" de .ydk/ydke:// é outro recurso e continua)
   assert.ok(!botoes.some((b) => /^Importar$|Exportar|Limpar/.test(b)), botoes.join(" | "));
-  assert.ok(await page.$(".de-left .de-opcoes .de-controles"));
+  await page.keyboard.press("Escape"); // fecha só o painel
+  assert.equal(await page.$(".de-botoes"), null);
   assert.ok(await page.$(".de-left .de-carta .de-preview"));
   // Pote da Ganância é proibido no TCG: selo como na busca e aviso
   assert.equal(await page.textContent(".de-main .de-thumb[data-card-id='55144522'] .selo-ban"), "Proibida");
-  assert.ok((await page.textContent(".de-avisos")).includes("máximo 0 no TCG"));
+  await page.click(".de-avisos .popover-botao");
+  assert.ok((await page.textContent(".de-avisos ul")).includes("máximo 0 no TCG"));
+  await page.keyboard.press("Escape");
   // classificação: Ash Blossom é hand trap (selo HT na carta e por extenso no painel)
   assert.ok(await page.$(".de-main .de-thumb[data-card-id='14558127'] .selo-papel:has-text('HT')"));
   await page.hover(".de-main .de-thumb[data-card-id='14558127']");
@@ -695,15 +700,18 @@ test("editor de deck: selos de banlist e classificação, adicionar pela busca, 
   assert.equal(await total("main"), "4");
   await page.click(".de-resultados .de-thumb[data-card-id='14558127']");
   assert.equal(await total("main"), "4");
-  assert.ok((await page.textContent(".de-controles")).includes("Limite de 3 cópias"));
-  // botão direito numa carta do deck retira; na busca, também adiciona ao Deck
+  assert.ok((await page.textContent(".de-mensagem")).includes("Limite de 3 cópias"));
+  // botão direito: menu da carta, com retirar do deck; na busca, adicionar ao deck
   await page.click(".de-main .de-thumb[data-card-id='55144522']", { button: "right" });
+  await page.click("button:has-text('Retirar do deck')");
   assert.equal(await total("main"), "3");
   await page.fill(".de-busca input[aria-label=Nome]", "effect veiler");
   await page.waitForSelector(".de-resultados .de-thumb[data-card-id='97268402']");
   await page.click(".de-resultados .de-thumb[data-card-id='97268402']", { button: "right" });
+  await page.click("button:has-text('Adicionar ao deck')");
   assert.equal(await total("main"), "4");
   // salvar
+  await page.click(".de-opcoes .popover-botao");
   await page.click(".de-salvar");
   const salvo = await page.evaluate(() => JSON.parse(localStorage.getItem("cartas-decks")).decks[0]);
   assert.equal(salvo.main.length, 4);
@@ -733,22 +741,96 @@ test("editor de deck: um deck por nome (Salvar como e Novo com nome existente n�
   await page.waitForSelector(".menu-btn");
   await page.click(".menu-btn:has-text('Editor de Deck')");
   await page.waitForSelector(".deck-editor", { timeout: 120_000 });
-  const opcoes = async () => page.$$eval(".de-controles select option", (o) => o.map((x) => x.textContent.trim()));
+  const opcoes = async () => page.$$eval(".de-deck option", (o) => o.map((x) => x.textContent.trim()));
   assert.deepEqual(await opcoes(), ["MEU DECK (padrão)", "Outro"]);
   // "Outro" salvo como "Meu Deck": vai por cima, sem criar um terceiro deck
-  await page.selectOption(".de-controles select", { label: "Outro" });
+  await page.selectOption(".de-deck", { label: "Outro" });
+  await page.click(".de-opcoes .popover-botao");
   await page.click(".de-botoes button:has-text('Salvar como')");
   await page.fill("input[aria-label='Nome do deck']", "meu deck");
   await page.click(".de-nome button:has-text('OK')");
   assert.deepEqual(await opcoes(), ["MEU DECK (padrão)", "Outro"]);
-  assert.ok((await page.textContent(".de-controles")).includes("Salvo por cima"));
+  assert.ok((await page.textContent(".de-mensagem")).includes("Salvo por cima"));
   const salvo = await page.evaluate(() => JSON.parse(localStorage.getItem("cartas-decks")).decks.find((d) => d.id === "b"));
   assert.deepEqual(salvo.main, [97268402]);
   // Novo com nome existente só abre o deck
+  await page.click(".de-opcoes .popover-botao");
   await page.click(".de-botoes button:has-text('Novo')");
   await page.fill("input[aria-label='Nome do deck']", "Outro");
   await page.click(".de-nome button:has-text('OK')");
   assert.equal((await opcoes()).length, 2);
+  await page.evaluate(() => localStorage.removeItem("cartas-decks"));
+});
+
+test("editor de deck: trocar de deck com alterações pergunta se salva; deck novo nasce com as opções padrão", async () => {
+  await abrirEditorCom({ nome: "Primeiro", main: [14558127], extra: [], estoque: "todas", naoLancadas: false, formato: "OCG" });
+  const guardados = () => page.evaluate(() => JSON.parse(localStorage.getItem("cartas-decks")).decks);
+  const adicionarVeiler = async () => {
+    await page.fill(".de-busca input[aria-label=Nome]", "effect veiler");
+    await page.click(".de-resultados .de-thumb[data-card-id='97268402']");
+  };
+  // as opções são do deck: este abre como foi guardado
+  assert.ok((await page.textContent(".de-formato")).startsWith("OCG"));
+  await page.click(".de-opcoes .popover-botao");
+  assert.equal(await page.isChecked(".de-nao-lancadas input"), false);
+  // Novo: TCG, sem estoque e com o limite de não lançadas desativado
+  await page.click(".de-botoes button:has-text('Novo')");
+  await page.fill("input[aria-label='Nome do deck']", "Segundo");
+  await page.click(".de-nome button:has-text('OK')");
+  assert.ok((await page.textContent(".de-formato")).startsWith("TCG"));
+  await page.click(".de-opcoes .popover-botao");
+  assert.equal(await page.isChecked(".de-nao-lancadas input"), true);
+  assert.equal(await page.inputValue(".de-estoque"), "nao");
+  await page.keyboard.press("Escape");
+  // Esc no aviso: continua no deck, com as alterações
+  await adicionarVeiler();
+  await page.selectOption(".de-deck", { label: "Primeiro (padrão)" });
+  assert.ok((await page.textContent("[role=alertdialog]")).includes("Algumas alterações foram feitas, deseja salvar?"));
+  assert.equal(await page.$$eval("[role=alertdialog] button", (b) => b.length), 2);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.$("[role=alertdialog]"), null);
+  assert.equal(await page.textContent(".de-main .de-total"), "1");
+  // Não: troca sem salvar
+  await page.selectOption(".de-deck", { label: "Primeiro (padrão)" });
+  await page.click("[role=alertdialog] button:has-text('Não')");
+  assert.ok(await page.$(".de-main .de-thumb[data-card-id='14558127']"));
+  assert.deepEqual((await guardados())[1].main, []);
+  // Sim: salva e troca, sem perder as opções do deck
+  await adicionarVeiler();
+  await page.selectOption(".de-deck", { label: "Segundo" });
+  await page.click("[role=alertdialog] button:has-text('Sim')");
+  assert.equal(await page.textContent(".de-main .de-total"), "0");
+  const primeiro = (await guardados())[0];
+  assert.deepEqual(primeiro.main, [14558127, 97268402]);
+  assert.equal(primeiro.formato, "OCG");
+  assert.equal(primeiro.estoque, "todas");
+  await page.evaluate(() => localStorage.removeItem("cartas-decks"));
+});
+
+test("editor de deck: Genesys mostra pontos no lugar da banlist, soma as três partes e barra Link e Pêndulo", async () => {
+  // lista de pontos fixa: a real muda com a Konami
+  const pontos = { 55144522: 20, 14558127: 18, 23434538: 50 };
+  await page.route("**/cardinfo.php?format=genesys**", (r) =>
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ data: Object.entries(pontos).map(([id, p]) => ({ id: Number(id), misc_info: [{ genesys_points: p }] })) }) }),
+  );
+  await abrirEditorCom({ nome: "Genesys", main: [55144522, 14558127], extra: [], side: [14558127] });
+  assert.equal(await page.textContent(".de-main .de-thumb[data-card-id='55144522'] .selo-ban"), "Proibida");
+  await page.click(".de-formato .popover-botao");
+  await page.click(".de-formatos button:has-text('Genesys')");
+  await page.waitForFunction(() => document.querySelector(".de-pontos")?.textContent === "56 / 100 pontos");
+  assert.equal(await page.textContent(".de-main .de-thumb[data-card-id='55144522'] .selo-ban"), "20");
+  // acima do teto: total em destaque e aviso
+  await page.fill(".de-busca input[aria-label=Nome]", "maxx");
+  await page.click(".de-resultados .de-thumb[data-card-id='23434538']");
+  assert.equal(await page.textContent(".de-pontos-acima"), "106 / 100 pontos");
+  await page.click(".de-avisos .popover-botao");
+  assert.ok((await page.textContent(".de-avisos ul")).includes("106 pontos (máximo 100)"));
+  await page.keyboard.press("Escape");
+  // Link não entra
+  await page.fill(".de-busca input[aria-label=Nome]", "accesscode talker");
+  await page.click(".de-resultados .de-thumb[data-card-id='86066372']");
+  assert.ok((await page.textContent(".de-mensagem")).includes("não entram no Genesys"));
+  assert.equal(await page.textContent(".de-extra .de-total"), "0");
   await page.evaluate(() => localStorage.removeItem("cartas-decks"));
 });
 
@@ -757,6 +839,7 @@ test("teste de jogo: Teste de Mão compra 5 de um Deck embaralhado, comprar, inv
   const main = Array.from({ length: 40 }, (_, i) => ids[i % ids.length]);
   await abrirEditorCom({ nome: "Teste de Jogo", main, extra: [8841431] });
   await page.click(".de-teste");
+  await page.click(".testar-opcao:has-text('Teste de Combo Manual')");
   await page.waitForSelector(".teste-jogo");
   const deck = async () => Number(await page.textContent(".tj-zona[data-zona=deck] .tj-contagem"));
   assert.equal(await page.$$eval(".tj-mao .tj-carta", (e) => e.length), 5);
@@ -908,7 +991,7 @@ test("combo → Teste de Jogo: deck temporário do arquétipo, Executar combo co
   await page.keyboard.press("Escape"); // fecha os passos
   await page.keyboard.press("Escape"); // volta ao editor
   await page.waitForSelector(".deck-editor");
-  assert.ok(!(await page.textContent(".de-controles")).includes("mínimo 40"));
+  assert.ok(!(await page.textContent(".de-centro")).includes("mínimo 40"));
   // Menu volta para Combos, de onde veio
   await page.click(".screen-header .ghost-btn >> nth=0");
   await page.waitForSelector(".combos-setup");

@@ -24,6 +24,14 @@
 .selo-ban.ban-Semi-Limited { --ban: #c9a000; }
 .selo-ban.ban-fora { --ban: #555; }
 
+/* pontos da carta no Genesys, no lugar da banlist */
+.selo-pontos {
+  --ban: #1f5fae;
+  min-width: 22px;
+  font-size: 0.72rem;
+  text-align: center;
+}
+
 .selo-papeis {
   position: absolute;
   left: 3px;

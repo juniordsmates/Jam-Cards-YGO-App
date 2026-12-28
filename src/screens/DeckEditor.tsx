@@ -9,27 +9,38 @@ import {
   contagem,
   criarDeck,
   deckComNome,
+  definirOpcoes,
   definirPadrao,
   ehExtra,
   excluirDeck,
   lerDeckList,
   motivoBloqueio,
+  motivoParte,
+  OPCOES_PADRAO,
   ordenarParte,
   salvarDeck,
+  TETO_GENESYS,
   trazerDecksDaConta,
   useDecks,
   type Deck,
   type DeckTemporario,
+  type Estoque,
+  type OpcoesDeck,
   type Parte,
 } from "../db/decks";
 import { cardImage } from "../db/images";
 import { ATTRIBUTES, kindLabel, levelLabel, MONSTER_CLASSES, MONSTER_RACES, SPELL_TYPES, TRAP_TYPES } from "../db/labels";
-import { FORMATS, type GameFormat } from "../db/legality";
+import { usePontosGenesys } from "../db/genesys";
+import { FORMATOS_DECK, type FormatoDeck } from "../db/legality";
 import { EMPTY_FILTERS, searchCards, type Filters, type SortKey } from "../db/search";
 import { bilingualName, categoryOf, displayName, type Card } from "../db/types";
 import { conquistar } from "../db/minhasConquistas";
 import { abrirMenuCarta } from "../components/MenuCarta";
 import CardSelos, { PapeisDaCarta } from "../components/CardSelos";
+import Popover from "../components/Popover";
+import TestarDialog, { type OpcaoTeste } from "../components/TestarDialog";
+import { useEsc } from "../components/useEsc";
+import { CartaViradaIcon, GearIcon } from "../icons";
 import TesteJogo, { type ComboTeste } from "./TesteJogo";
 import "./deck-editor.css";
 import { t, LOCALE } from "../i18n";
@@ -42,11 +53,6 @@ const COLUNAS_MAIN = 10;
 const COLUNAS_EXTRA = 15;
 const VAO = 4; // espaço entre as cartas (px)
 const PROPORCAO = 86 / 59; // altura / largura da carta
-const SEM_LIMITE = "cartas-editor-sem-limite";
-const ESTOQUE = "cartas-editor-estoque";
-
-/** Estoque de cartas (Minha Coleção) no editor: não aplicar, listar todas ou só as que possuo */
-type Estoque = "nao" | "todas" | "possuo";
 const ESTOQUES: { id: Estoque; label: string }[] = [
   { id: "nao", label: t("Não Aplicar Estoque de Cartas") },
   { id: "todas", label: t("Listar todas as cartas") },
@@ -58,6 +64,12 @@ const PARTES: { id: Parte; label: string }[] = [
   { id: "extra", label: t("Extra") },
   { id: "side", label: t("Side") },
 ];
+
+const DICA_FORMATO: Record<FormatoDeck, string> = {
+  TCG: t("Banlist e lançamentos do TCG"),
+  OCG: t("Banlist e lançamentos do OCG"),
+  Genesys: t("Sem banlist: até {0} pontos no deck, sem Link e Pêndulo", [TETO_GENESYS]),
+};
 
 type Nomeando = { modo: "novo" | "renomear" | "salvarComo"; valor: string } | null;
 
@@ -74,42 +86,8 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
   const db = useCardDb();
   const conta = useConta();
   const { decks, padrao } = useDecks();
-  const [formato, setFormato] = useState<GameFormat>("TCG");
-  // "Desativar limite de cartas": sem banlist e sem conferir o formato (fica salvo neste computador)
-  const [semLimite, setSemLimite] = useState(() => {
-    try {
-      return localStorage.getItem(SEM_LIMITE) === "1";
-    } catch {
-      return false;
-    }
-  });
-  // estoque: compara o deck com Minha Coleção (fica salvo neste computador)
-  const [estoque, setEstoque] = useState<Estoque>(() => {
-    try {
-      const v = localStorage.getItem(ESTOQUE);
-      return v === "todas" || v === "possuo" ? v : "nao";
-    } catch {
-      return "nao";
-    }
-  });
-  const escolherEstoque = (v: Estoque) => {
-    setEstoque(v);
-    try {
-      localStorage.setItem(ESTOQUE, v);
-    } catch {
-      // armazenamento indisponível: vale só nesta sessão
-    }
-  };
   const { itens: itensColecao } = useColecao();
   const naColecao = useMemo(() => copiasPorCarta(itensColecao), [itensColecao]);
-  const alternarSemLimite = (v: boolean) => {
-    setSemLimite(v);
-    try {
-      localStorage.setItem(SEM_LIMITE, v ? "1" : "0");
-    } catch {
-      // armazenamento indisponível: vale só nesta sessão
-    }
-  };
   const [deckId, setDeckId] = useState<string | undefined>(inicial.deckId ?? padrao ?? decks[0]?.id);
   // cópia de trabalho: as mudanças só vão para os decks salvos em "Salvar"
   const [trabalho, setTrabalho] = useState<Deck | null>(null);
@@ -118,6 +96,15 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
   const [pagina, setPagina] = useState(0);
   const [nomeando, setNomeando] = useState<Nomeando>(null);
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
+  /** painel aberto na linha do nome do deck: opções (engrenagem), avisos ou formato */
+  const [painel, setPainel] = useState<"opcoes" | "avisos" | "formato" | null>(null);
+  const alternarPainel = (p: NonNullable<typeof painel>) => (abrir: boolean) => {
+    setPainel(abrir ? p : null);
+    setNomeando(null);
+    setConfirmarExclusao(false);
+    setImportando(false);
+    setDesejoDeck(null);
+  };
   // tamanho das cartas do deck: o maior em que Main e Extra cabem inteiros no centro, sem rolar
   const centroRef = useRef<HTMLElement>(null);
   const [cartaPx, setCartaPx] = useState({ main: 60, extra: 50, linhas: 4 });
@@ -135,6 +122,7 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
     const cartas = [...porCarta].map(([cartaId, n]) => ({ cartaId, quantidade: desejoDeck === "falta" ? n - (naColecao.get(cartaId) ?? 0) : n })).filter((c) => c.quantidade > 0);
     const mudaram = adicionarDesejos(cartas, false);
     setDesejoDeck(null);
+    setPainel(null);
     setMensagem({
       tipo: "ok",
       texto: !cartas.length
@@ -165,7 +153,9 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
   // Teste Avançado (campo do oponente e Indicações de resposta): Usuário Avançado ou Mentor
   const [avancado, setAvancado] = useState(false);
   const podeAvancado = temRecursosAvancados(conta);
+  const [escolhendoTeste, setEscolhendoTeste] = useState(false);
   const abrirTeste = (modo: "simples" | "avancado") => {
+    setEscolhendoTeste(false);
     setAvancado(modo === "avancado");
     setTesteCombo(false);
     setTestando(true);
@@ -185,6 +175,25 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
   }, [decks, deckId, padrao]);
   useEffect(() => setTrabalho(salvo ? { ...salvo, main: [...salvo.main], extra: [...salvo.extra], side: [...salvo.side] } : null), [salvo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // opções do deck aberto; sem deck salvo na tela (nenhum aberto, ou o teste de um combo), só o formato
+  // pode mudar, e vale para esta tela
+  const [formatoSolto, setFormatoSolto] = useState<FormatoDeck>(OPCOES_PADRAO.formato);
+  const comOpcoes = testando && testeCombo ? null : salvo;
+  const opcoes: OpcoesDeck = {
+    formato: comOpcoes ? (comOpcoes.formato ?? OPCOES_PADRAO.formato) : formatoSolto,
+    estoque: comOpcoes?.estoque ?? OPCOES_PADRAO.estoque,
+    naoLancadas: comOpcoes?.naoLancadas ?? OPCOES_PADRAO.naoLancadas,
+  };
+  const { formato, estoque, naoLancadas } = opcoes;
+  const escolherFormato = (f: FormatoDeck) => {
+    if (comOpcoes) definirOpcoes(comOpcoes.id, { formato: f });
+    else setFormatoSolto(f);
+    setPainel(null);
+  };
+  const genesys = formato === "Genesys";
+  const pontos = usePontosGenesys(genesys);
+  const [filtroPontos, setFiltroPontos] = useState<"" | "com" | "sem">("");
+
   const byId = useMemo(() => {
     const m = new Map(db.cards.map((c) => [c.id, c]));
     return m;
@@ -199,13 +208,19 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
 
   const resultados = useMemo(
     () =>
-      searchCards(db.cards, filtros, db.archetypePt).filter(
-        (c) => c.frame !== "skill" && c.frame !== "token" && (estoque !== "possuo" || (naColecao.get(c.id) ?? 0) > 0),
+      // no Genesys não há banlist: o filtro de limite dá lugar ao de pontos
+      searchCards(db.cards, genesys ? { ...filtros, ban: "" } : filtros, db.archetypePt).filter(
+        (c) =>
+          c.frame !== "skill" &&
+          c.frame !== "token" &&
+          (estoque !== "possuo" || (naColecao.get(c.id) ?? 0) > 0) &&
+          (!genesys || !filtroPontos || pontos.de(c) > 0 === (filtroPontos === "com")),
       ),
-    [db.cards, filtros, db.archetypePt, estoque, naColecao],
+    // `pontos` é refeito a cada desenho; a lista só muda junto com a data dela
+    [db.cards, filtros, db.archetypePt, estoque, naColecao, genesys, filtroPontos, pontos.data?.getTime()], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const paginas = Math.max(1, Math.ceil(resultados.length / POR_PAGINA));
-  useEffect(() => setPagina(0), [filtros]);
+  useEffect(() => setPagina(0), [filtros, filtroPontos, genesys]);
 
   const alterado = !!trabalho && !!salvo && JSON.stringify([trabalho.main, trabalho.extra, trabalho.side]) !== JSON.stringify([salvo.main, salvo.extra, salvo.side]);
   const avisar = (tipo: "ok" | "erro", texto: string) => setMensagem({ tipo, texto });
@@ -216,12 +231,12 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
     const destino: Parte = parte ?? (ehExtra(c) ? "extra" : "main");
     // sem deck aberto: a primeira carta cria "Novo deck" já com ela
     const deck: Deck = trabalho ?? { id: "", nome: "Novo deck", main: [], extra: [], side: [], atualizadoEm: "" };
-    const motivo = motivoBloqueio(deck, c, destino, formato, semLimite);
+    const motivo = motivoBloqueio(deck, c, destino, formato, naoLancadas);
     if (motivo) return avisar("erro", motivo);
     const lista = [...deck[destino]];
     lista.splice(indice ?? lista.length, 0, c.id);
     setMensagem(null);
-    if (!trabalho) return setDeckId(criarDeck(t("Novo deck"), { main: [], extra: [], side: [], [destino]: lista }).id);
+    if (!trabalho) return setDeckId(criarDeck(t("Novo deck"), { main: [], extra: [], side: [], formato, [destino]: lista }).id);
     setTrabalho({ ...deck, [destino]: lista });
   };
 
@@ -242,8 +257,8 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
     }
     // mover entre partes: a carta sai de uma e precisa caber na outra (as cópias não mudam)
     const semEla = { ...trabalho, [de]: trabalho[de].filter((_, i) => i !== indice) };
-    const motivo = motivoBloqueio({ ...semEla, main: semEla.main, extra: semEla.extra, side: semEla.side, [para]: semEla[para] } as Deck, c, para, formato, semLimite);
-    if (motivo && !motivo.startsWith("Limite de") && !motivo.startsWith("Carta proibida")) return avisar("erro", motivo);
+    const motivo = motivoParte(semEla, c, para);
+    if (motivo) return avisar("erro", motivo);
     const lista = [...semEla[para]];
     lista.splice(destinoIndice ?? lista.length, 0, id);
     setTrabalho({ ...semEla, [para]: lista });
@@ -283,9 +298,16 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
     const nome = nomeando.valor.trim();
     if (!nome) return;
     const existente = deckComNome(nome, nomeando.modo === "renomear" ? trabalho?.id : undefined);
-    if (nomeando.modo === "novo") setDeckId(criarDeck(nome).id);
-    else if (nomeando.modo === "salvarComo" && trabalho) {
-      setDeckId(criarDeck(nome, { main: trabalho.main, extra: trabalho.extra, side: trabalho.side }).id);
+    setPainel(null);
+    if (nomeando.modo === "novo") {
+      setNomeando(null);
+      return comAlteracoes(() => {
+        setDeckId(criarDeck(nome).id);
+        setMensagem(existente ? { tipo: "ok", texto: t("Já existe um deck \"{0}\": ele foi aberto.", [existente.nome]) } : null);
+      });
+    }
+    if (nomeando.modo === "salvarComo" && trabalho) {
+      setDeckId(criarDeck(nome, { main: trabalho.main, extra: trabalho.extra, side: trabalho.side, formato }).id);
       conquistar("meu_primeiro_deck");
     }
     else if (nomeando.modo === "renomear" && trabalho && existente) {
@@ -297,13 +319,15 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
       const d = salvarDeck({ ...(salvo ?? trabalho), nome });
       setTrabalho({ ...trabalho, nome: d.nome });
     }
-    if (existente) avisar("ok", nomeando.modo === "novo" ? t("Já existe um deck \"{0}\": ele foi aberto.", [existente.nome]) : t("Salvo por cima do deck \"{0}\", que já existia.", [existente.nome]));
+    if (existente) avisar("ok", t("Salvo por cima do deck \"{0}\", que já existia.", [existente.nome]));
     setNomeando(null);
   };
 
   const salvar = () => {
-    if (!trabalho) return;
-    salvarDeck(trabalho);
+    if (!trabalho || !salvo) return;
+    setPainel(null);
+    // parte do deck salvo: as opções dele e o vínculo com a conta podem ter mudado desde que foi aberto
+    salvarDeck({ ...salvo, main: trabalho.main, extra: trabalho.extra, side: trabalho.side });
     conquistar("meu_primeiro_deck");
     avisar("ok", conta ? t("Deck salvo neste computador e na sua conta.") : t("Deck salvo neste computador."));
   };
@@ -315,30 +339,39 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
   const importarDeckList = (texto: string, nomeArquivo?: string) => {
     const { deck, ignorados } = lerDeckList(texto, idCanonico);
     if (!deck.main.length && !deck.extra.length) return avisar("erro", "Nenhuma carta reconhecida. Use um arquivo .ydk (#main, #extra, !side) ou um link ydke://.");
-    const nome = nomeArquivo?.replace(/\.(ydk|txt)$/i, "").trim() || t("Deck importado");
-    const novo = criarDeck(nome, { main: deck.main, extra: deck.extra, side: deck.side.slice(0, 15) });
-    conquistar("meu_primeiro_deck");
-    setDeckId(novo.id);
-    setTrabalho({ ...novo, main: [...novo.main], extra: [...novo.extra], side: [...novo.side] });
+    setPainel(null);
     setImportando(false);
     setTextoImport("");
-    avisar(
-      "ok",
-      t("Importado \"{0}\": {1} no Main, {2} no Extra e {3} no Side{4}.", [novo.nome, deck.main.length, deck.extra.length, novo.side.length, ignorados ? t(" ({0} cartas não reconhecidas)", [ignorados]) : ""]),
-    );
+    comAlteracoes(() => {
+      const nome = nomeArquivo?.replace(/\.(ydk|txt)$/i, "").trim() || t("Deck importado");
+      const novo = criarDeck(nome, { main: deck.main, extra: deck.extra, side: deck.side.slice(0, 15) });
+      conquistar("meu_primeiro_deck");
+      setDeckId(novo.id);
+      setTrabalho({ ...novo, main: [...novo.main], extra: [...novo.extra], side: [...novo.side] });
+      avisar(
+        "ok",
+        t("Importado \"{0}\": {1} no Main, {2} no Extra e {3} no Side{4}.", [novo.nome, deck.main.length, deck.extra.length, novo.side.length, ignorados ? t(" ({0} cartas não reconhecidas)", [ignorados]) : ""]),
+      );
+    });
   };
   const lerArquivo = (f?: File | null) => {
     if (f) void f.text().then((t) => importarDeckList(t, f.name));
   };
 
-  // trocar de deck com alterações não salvas pede confirmação na própria tela
-  const [trocaPendente, setTrocaPendente] = useState<string | null>(null);
-  const trocarDeck = (id: string, forcar = false) => {
-    if (alterado && !forcar) return setTrocaPendente(id);
-    setTrocaPendente(null);
-    setDeckId(id);
-    setMensagem(null);
+  // abrir outro deck com alterações não salvas pergunta antes se é para salvar
+  const [pendente, setPendente] = useState<(() => void) | null>(null);
+  const comAlteracoes = (abrir: () => void) => (alterado ? setPendente(() => abrir) : abrir());
+  const responderPendente = (gravar: boolean) => {
+    if (gravar) salvar();
+    setPendente(null);
+    pendente?.();
   };
+  useEsc(!!pendente, () => setPendente(null));
+  const trocarDeck = (id: string) =>
+    comAlteracoes(() => {
+      setDeckId(id);
+      setMensagem(null);
+    });
 
   // ---------------------------------------------------------------- tamanho das cartas do deck
 
@@ -348,7 +381,7 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
     if (!centro) return;
     const medir = () => {
       const grade = centro.querySelector<HTMLElement>(".de-main .de-grade");
-      const titulo = centro.querySelector<HTMLElement>(".de-titulo");
+      const titulo = centro.querySelector<HTMLElement>(".de-cabeca");
       if (!grade) return;
       const linhas = Math.max(4, Math.ceil(qtdMain / COLUNAS_MAIN));
       const largura = grade.clientWidth;
@@ -370,6 +403,9 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
     medir();
     const obs = new ResizeObserver(medir);
     obs.observe(centro);
+    // a linha do nome quebra quando há mensagem ou pouca largura
+    const cabeca = centro.querySelector(".de-cabeca");
+    if (cabeca) obs.observe(cabeca);
     return () => obs.disconnect();
     // o centro só existe com a base carregada e fora do Teste de Jogo
   }, [qtdMain, trabalho?.id, db.status, testando]);
@@ -378,7 +414,9 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
 
   const ready = db.status === "ready";
   const n = trabalho ? contagem(trabalho.main, byId) : { monster: 0, spell: 0, trap: 0 };
-  const listaAvisos = trabalho ? avisos(trabalho, byId, formato, semLimite) : [];
+  const listaAvisos = trabalho ? avisos(trabalho, byId, formato, naoLancadas) : [];
+  const totalPontos = genesys && trabalho ? [...trabalho.main, ...trabalho.extra, ...trabalho.side].reduce((s, id) => s + (byId.has(id) ? pontos.de(byId.get(id)!) : 0), 0) : 0;
+  if (totalPontos > TETO_GENESYS) listaAvisos.unshift(t("Genesys: {0} pontos (máximo {1}).", [totalPontos, TETO_GENESYS]));
   const atualizar = (patch: Partial<Filters>) => setFiltros((f) => ({ ...f, ...patch }));
 
   // função de desenho (não componente): o React não recria a carta a cada redesenho (hover),
@@ -442,49 +480,152 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
     );
   };
 
+  const testes: OpcaoTeste<"simples" | "avancado">[] = [
+    { id: "simples", titulo: t("Teste de Combo Manual"), dica: t("Teste de mão e jogadas com o seu deck") },
+    {
+      id: "avancado",
+      titulo: t("Teste Avançado"),
+      dica: podeAvancado ? t("Teste com o campo do oponente e as Indicações de resposta") : t("Teste Avançado: disponível para Usuário Avançado ou Mentor"),
+      desativada: !podeAvancado,
+    },
+  ];
+
+  const seletorFormato = (
+    <Popover className="de-formato" lado="dir" titulo={t("Formato")} botao={<>{formato} <span aria-hidden>▾</span></>} aberto={painel === "formato"} onAberto={alternarPainel("formato")}>
+      <div className="de-formatos" role="radiogroup" aria-label={t("Formato")}>
+        {FORMATOS_DECK.map((f) => (
+          <button key={f} role="radio" aria-checked={formato === f} className={`ghost-btn ${formato === f ? "active" : ""}`} onClick={() => escolherFormato(f)}>
+            <strong>{f}</strong>
+            <small>{DICA_FORMATO[f]}</small>
+          </button>
+        ))}
+      </div>
+    </Popover>
+  );
+
+  const seletorDeck = (
+    <select className="de-deck" value={deckId ?? ""} onChange={(e) => trocarDeck(e.target.value)} aria-label={t("Deck")}>
+      {!decks.length && <option value="">{t("Nenhum deck")}</option>}
+      {decks.map((d) => (
+        <option key={d.id} value={d.id}>
+          {d.nome}
+          {d.id === padrao ? t(" (padrão)") : ""}
+        </option>
+      ))}
+    </select>
+  );
+
+  const opcoesDoDeck = (
+    <Popover className="de-opcoes" titulo={t("Opções do deck")} botao={<GearIcon />} aberto={painel === "opcoes"} onAberto={alternarPainel("opcoes")}>
+      <div className="de-controles">
+        {nomeando ? (
+          <div className="de-nome">
+            <input
+              autoFocus
+              value={nomeando.valor}
+              placeholder={t("Nome do deck")}
+              maxLength={80}
+              onChange={(e) => setNomeando({ ...nomeando, valor: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && confirmarNome()}
+              aria-label={t("Nome do deck")}
+            />
+            <button className="ghost-btn" onClick={confirmarNome}>
+              {t("OK")}</button>
+            <button className="ghost-btn" onClick={() => setNomeando(null)}>
+              {t("Cancelar")}</button>
+          </div>
+        ) : (
+          <div className="de-botoes">
+            <button className="ghost-btn" onClick={() => setNomeando({ modo: "novo", valor: "" })}>{t("Novo")}</button>
+            <button className="ghost-btn" disabled={!trabalho} onClick={() => setNomeando({ modo: "renomear", valor: trabalho?.nome ?? "" })}>{t("Renomear")}</button>
+            <button className="ghost-btn de-salvar" disabled={!trabalho} onClick={salvar}>
+              {t("Salvar{0}", [alterado ? " •" : ""])}
+            </button>
+            <button className="ghost-btn" disabled={!trabalho} onClick={() => setNomeando({ modo: "salvarComo", valor: `${trabalho?.nome ?? ""} (cópia)` })}>{t("Salvar como")}</button>
+            <button className="ghost-btn de-importar" onClick={() => setImportando(!importando)}>{t("Importar deck list")}</button>
+            <button className="ghost-btn de-desejo" disabled={!trabalho || !totalDeck} onClick={() => setDesejoDeck(desejoDeck ? null : "tudo")}>{t("♡ Adicionar deck à Lista de Desejos")}</button>
+            <button className="ghost-btn" disabled={!trabalho || trabalho.id === padrao} onClick={() => trabalho && definirPadrao(trabalho.id)}>{t("Definir padrão")}</button>
+            {confirmarExclusao ? (
+              <button
+                className="danger-btn"
+                onClick={() => {
+                  if (trabalho) excluirDeck(trabalho.id);
+                  setDeckId(undefined);
+                  setPainel(null);
+                  setConfirmarExclusao(false);
+                }}
+              >
+                {t("Confirmar exclusão")}</button>
+            ) : (
+              <button className="ghost-btn" disabled={!trabalho} onClick={() => setConfirmarExclusao(true)}>{t("Excluir")}</button>
+            )}
+          </div>
+        )}
+        {desejoDeck && trabalho && (
+          <div className="de-painel de-desejo-painel">
+            <p className="tags-note">{t("Leva as cartas deste deck, com as quantidades (Main, Extra e Side), para a Lista de Desejos. Carta que já está na lista fica com a quantidade maior.")}</p>
+            <label className="respostas-toggle">
+              <input type="radio" checked={desejoDeck === "tudo"} onChange={() => setDesejoDeck("tudo")} /> {t("Todas as cartas do deck")}
+            </label>
+            <label className="respostas-toggle">
+              <input type="radio" checked={desejoDeck === "falta"} onChange={() => setDesejoDeck("falta")} /> {t("Só o que falta na Minha Coleção")}
+            </label>
+            <div className="de-botoes">
+              <button className="ghost-btn" onClick={adicionarDeckAosDesejos}>{t("Adicionar deck")}</button>
+              <button className="ghost-btn" onClick={() => setDesejoDeck(null)}>{t("Cancelar")}</button>
+            </div>
+          </div>
+        )}
+        {importando && (
+          <div className="de-painel">
+            <label className="ghost-btn de-arquivo">
+              {t("Escolher arquivo .ydk")}<input type="file" accept=".ydk,.txt" onChange={(e) => lerArquivo(e.target.files?.[0])} />
+            </label>
+            <textarea
+              rows={4}
+              placeholder={"Ou cole o conteúdo do .ydk ou um link ydke://"}
+              value={textoImport}
+              onChange={(e) => setTextoImport(e.target.value)}
+              aria-label={t("Deck list")}
+            />
+            <button className="ghost-btn" disabled={!textoImport.trim()} onClick={() => importarDeckList(textoImport)}>
+              {t("Importar")}</button>
+            <p className="tags-note">{t("Vira um deck novo (com o nome do arquivo), com Main, Extra e Side.")}</p>
+          </div>
+        )}
+        <label className="de-opcao">
+          {t("Aplicar estoque de cartas")}
+          <select className="de-estoque" value={estoque} disabled={!salvo} onChange={(e) => salvo && definirOpcoes(salvo.id, { estoque: e.target.value as Estoque })} title={t("Compara o deck com Minha Coleção")}>
+            {ESTOQUES.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="de-nao-lancadas" title={t("Aceita cartas que ainda não saíram no formato escolhido. Proibidas, limitadas e semi-limitadas continuam valendo.")}>
+          <input type="checkbox" checked={naoLancadas} disabled={!salvo} onChange={(e) => salvo && definirOpcoes(salvo.id, { naoLancadas: e.target.checked })} />
+          {t("Desativar limite de cartas não lançadas")}
+        </label>
+      </div>
+    </Popover>
+  );
+
   return (
-    <ScreenShell
+    <>
+      <ScreenShell
       title={testando ? (avancado && podeAvancado ? t("Teste Avançado") : t("Teste de Combo Manual")) : t("Editor de Deck")}
       accent="magenta"
       onBack={onBack}
       actions={
-        <span className="de-topo">
-          {!testando && (
-            <button className="ghost-btn de-teste" disabled={!trabalho?.main.length} onClick={() => abrirTeste("simples")} title={t("Teste de Combo Manual (Solo Mode) com este deck")}>
-              {t("▶ Teste de Combo Manual")}</button>
-          )}
-          {!testando && (
-            <button
-              className="ghost-btn de-teste de-teste-avancado"
-              disabled={!trabalho?.main.length || !podeAvancado}
-              onClick={() => abrirTeste("avancado")}
-              title={podeAvancado ? t("Teste com o campo do oponente e as Indicações de resposta") : t("Teste Avançado: disponível para Usuário Avançado ou Mentor")}
-            >
-              {t("▶ Teste Avançado")}</button>
-          )}
-        <span className="de-formato">
-          <div className="format-switch combos-format" role="radiogroup" aria-label={t("Formato")}>
-            {FORMATS.map((f) => (
-              <button key={f} role="radio" aria-checked={formato === f} className={formato === f ? "active" : ""} onClick={() => setFormato(f)}>
-                {f}
-              </button>
-            ))}
-          </div>
-          {!testando && (
-            <label className="de-sem-limite" title={t("Sem banlist (proibidas, limitadas, semi-limitadas) e sem conferir se a carta saiu no TCG/OCG; continua o máximo de 3 cópias por carta")}>
-              <input type="checkbox" checked={semLimite} onChange={(e) => alternarSemLimite(e.target.checked)} /> {" "}{t("Desativar limite de cartas")}</label>
-          )}
-          {!testando && (
-            <select className="de-estoque" value={estoque} onChange={(e) => escolherEstoque(e.target.value as Estoque)} aria-label={t("Estoque de cartas")} title={t("Compara o deck com Minha Coleção")}>
-              {ESTOQUES.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </span>
-        </span>
+        testando ? (
+          seletorFormato
+        ) : (
+          <button className="ghost-btn de-teste" disabled={!trabalho?.main.length} onClick={() => setEscolhendoTeste(true)} title={t("Testar este deck")}>
+            <CartaViradaIcon />
+            {t("Teste")}
+          </button>
+        )
       }
       plain
     >
@@ -510,7 +651,7 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
       ) : (
         <div className="deck-editor">
           {/* ---------------- esquerda: carta e controles */}
-          <Lateral className="de-left" titulo={t("Deck")}>
+          <Lateral className="de-left" titulo={t("Carta")}>
             {/* combo testado com deck temporário: volta ao teste dele, importa o deck ou descarta */}
             {temporario && (
               <section className="de-bloco de-combo-teste" aria-label={t("Teste do combo")}>
@@ -531,115 +672,6 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
                 </div>
               </section>
             )}
-            {/* opções do deck (escolher, criar, salvar…), num bloco separado da carta */}
-            <section className="de-bloco de-opcoes" aria-label={t("Opções do deck")}>
-              <h3 className="de-bloco-titulo">{t("Deck")}</h3>
-              <div className="de-controles">
-                <select value={deckId ?? ""} onChange={(e) => trocarDeck(e.target.value)} aria-label={t("Deck")}>
-                  {!decks.length && <option value="">{t("Nenhum deck")}</option>}
-                  {decks.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.nome}
-                      {d.id === padrao ? t(" (padrão)") : ""}
-                    </option>
-                  ))}
-                </select>
-                {nomeando ? (
-                  <div className="de-nome">
-                    <input
-                      autoFocus
-                      value={nomeando.valor}
-                      placeholder={t("Nome do deck")}
-                      maxLength={80}
-                      onChange={(e) => setNomeando({ ...nomeando, valor: e.target.value })}
-                      onKeyDown={(e) => e.key === "Enter" && confirmarNome()}
-                      aria-label={t("Nome do deck")}
-                    />
-                    <button className="ghost-btn" onClick={confirmarNome}>
-                      {t("OK")}</button>
-                    <button className="ghost-btn" onClick={() => setNomeando(null)}>
-                      {t("Cancelar")}</button>
-                  </div>
-                ) : (
-                  <div className="de-botoes">
-                    <button className="ghost-btn" onClick={() => setNomeando({ modo: "novo", valor: "" })}>{t("Novo")}</button>
-                    <button className="ghost-btn" disabled={!trabalho} onClick={() => setNomeando({ modo: "renomear", valor: trabalho?.nome ?? "" })}>{t("Renomear")}</button>
-                    <button className="ghost-btn de-salvar" disabled={!trabalho} onClick={salvar}>
-                      {t("Salvar{0}", [alterado ? " •" : ""])}
-                    </button>
-                    <button className="ghost-btn" disabled={!trabalho} onClick={() => setNomeando({ modo: "salvarComo", valor: `${trabalho?.nome ?? ""} (cópia)` })}>{t("Salvar como")}</button>
-                    <button className="ghost-btn de-importar" onClick={() => setImportando(!importando)}>{t("Importar deck list")}</button>
-                    <button className="ghost-btn de-desejo" disabled={!trabalho || !totalDeck} onClick={() => setDesejoDeck(desejoDeck ? null : "tudo")}>{t("♡ Adicionar deck à Lista de Desejos")}</button>
-                  <button className="ghost-btn" disabled={!trabalho || trabalho.id === padrao} onClick={() => trabalho && definirPadrao(trabalho.id)}>{t("Definir padrão")}</button>
-                    {confirmarExclusao ? (
-                      <button
-                        className="danger-btn"
-                        onClick={() => {
-                          if (trabalho) excluirDeck(trabalho.id);
-                          setDeckId(undefined);
-                          setConfirmarExclusao(false);
-                        }}
-                      >
-                        {t("Confirmar exclusão")}</button>
-                    ) : (
-                      <button className="ghost-btn" disabled={!trabalho} onClick={() => setConfirmarExclusao(true)}>{t("Excluir")}</button>
-                    )}
-                  </div>
-                )}
-
-                {desejoDeck && trabalho && (
-                  <div className="de-painel de-desejo-painel">
-                    <p className="tags-note">{t("Leva as cartas deste deck, com as quantidades (Main, Extra e Side), para a Lista de Desejos. Carta que já está na lista fica com a quantidade maior.")}</p>
-                    <label className="respostas-toggle">
-                      <input type="radio" checked={desejoDeck === "tudo"} onChange={() => setDesejoDeck("tudo")} /> {t("Todas as cartas do deck")}
-                    </label>
-                    <label className="respostas-toggle">
-                      <input type="radio" checked={desejoDeck === "falta"} onChange={() => setDesejoDeck("falta")} /> {t("Só o que falta na Minha Coleção")}
-                    </label>
-                    <div className="de-botoes">
-                      <button className="ghost-btn" onClick={adicionarDeckAosDesejos}>{t("Adicionar deck")}</button>
-                      <button className="ghost-btn" onClick={() => setDesejoDeck(null)}>{t("Cancelar")}</button>
-                    </div>
-                  </div>
-                )}
-                {importando && (
-                <div className="de-painel">
-                  <label className="ghost-btn de-arquivo">
-                    {t("Escolher arquivo .ydk")}<input type="file" accept=".ydk,.txt" onChange={(e) => lerArquivo(e.target.files?.[0])} />
-                  </label>
-                  <textarea
-                    rows={4}
-                    placeholder={"Ou cole o conteúdo do .ydk ou um link ydke://"}
-                    value={textoImport}
-                    onChange={(e) => setTextoImport(e.target.value)}
-                    aria-label={t("Deck list")}
-                  />
-                  <button className="ghost-btn" disabled={!textoImport.trim()} onClick={() => importarDeckList(textoImport)}>
-                    {t("Importar")}</button>
-                  <p className="tags-note">{t("Vira um deck novo (com o nome do arquivo), com Main, Extra e Side.")}</p>
-                </div>
-              )}
-              {trocaPendente && (
-                  <div className="de-painel">
-                    <p className="db-warning">{t("Há alterações não salvas neste deck.")}</p>
-                    <div className="de-botoes">
-                      <button className="ghost-btn" onClick={() => { salvar(); trocarDeck(trocaPendente, true); }}>{t("Salvar e trocar")}</button>
-                      <button className="ghost-btn" onClick={() => trocarDeck(trocaPendente, true)}>{t("Descartar e trocar")}</button>
-                      <button className="ghost-btn" onClick={() => setTrocaPendente(null)}>{t("Cancelar")}</button>
-                    </div>
-                  </div>
-                )}
-                {mensagem && <p className={mensagem.tipo === "erro" ? "db-warning" : "conta-ok"}>{mensagem.texto}</p>}
-                {listaAvisos.length > 0 && (
-                  <ul className="de-avisos">
-                    {listaAvisos.slice(0, 6).map((a) => (
-                      <li key={a}>{a}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </section>
-
             {/* apresentação da carta em foco (passar o mouse ou clicar) */}
             <section className="de-bloco de-carta" aria-label={t("Carta")}>
               <div className="de-preview">
@@ -671,17 +703,38 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
             ref={centroRef}
             style={{ "--carta-main": `${cartaPx.main}px`, "--carta-extra": `${cartaPx.extra}px`, "--linhas-main": cartaPx.linhas } as CSSProperties}
           >
+            <div className="de-cabeca">
+              <div className="de-titulo">
+                {seletorDeck}
+                {opcoesDoDeck}
+                {alterado && <small>{t("· alterações não salvas")}</small>}
+                <span className="de-situacao">
+                  {genesys && trabalho && (
+                    <strong className={`de-pontos ${totalPontos > TETO_GENESYS ? "de-pontos-acima" : ""}`} title={pontos.data && t("Lista de pontos de {0}", [pontos.data.toLocaleDateString(LOCALE)])}>
+                      {t("{0} / {1} pontos", [totalPontos, TETO_GENESYS])}
+                    </strong>
+                  )}
+                  {listaAvisos.length > 0 && (
+                    <Popover className="de-avisos" lado="dir" titulo={t("Avisos do deck")} botao={<>⚠ {listaAvisos.length}</>} aberto={painel === "avisos"} onAberto={alternarPainel("avisos")}>
+                      <ul>
+                        {listaAvisos.map((a) => (
+                          <li key={a}>{a}</li>
+                        ))}
+                      </ul>
+                    </Popover>
+                  )}
+                  {seletorFormato}
+                </span>
+              </div>
+              {mensagem && <p role="status" className={`de-mensagem ${mensagem.tipo === "erro" ? "db-warning" : "conta-ok"}`}>{mensagem.texto}</p>}
+            </div>
             {!trabalho ? (
               <div className="combos-empty">
                 <p>{t("Nenhum deck aberto.")}</p>
-                <small>{t("Clique em Novo ou simplesmente clique numa carta da busca para começar.")}</small>
+                <small>{t("Crie um deck em Opções do deck ou simplesmente clique numa carta da busca para começar.")}</small>
               </div>
             ) : (
               <>
-                <div className="de-titulo">
-                  <strong>{trabalho.nome}</strong>
-                  {alterado && <small> {" "}{t("· alterações não salvas")}</small>}
-                </div>
                 {PARTES.map(({ id: parte, label }) => (
                   <div key={parte} className={`de-parte de-${parte}`} onDragOver={(e) => e.preventDefault()} onDrop={soltar(parte)}>
                     <div className="de-lateral">
@@ -772,12 +825,20 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
               </>
             )}
             <div className="de-linha">
-              <select value={filtros.ban} onChange={(e) => atualizar({ ban: e.target.value as Filters["ban"] })} aria-label={t("Limite")}>
-                <option value="">{t("Limite: todos")}</option>
-                <option value="Forbidden">{t("Proibida")}</option>
-                <option value="Limited">{t("Limitada")}</option>
-                <option value="Semi-Limited">{t("Semi-limitada")}</option>
-              </select>
+              {genesys ? (
+                <select value={filtroPontos} onChange={(e) => setFiltroPontos(e.target.value as typeof filtroPontos)} aria-label={t("Pontos")}>
+                  <option value="">{t("Pontos: todos")}</option>
+                  <option value="com">{t("Com pontos")}</option>
+                  <option value="sem">{t("Sem pontos")}</option>
+                </select>
+              ) : (
+                <select value={filtros.ban} onChange={(e) => atualizar({ ban: e.target.value as Filters["ban"] })} aria-label={t("Limite")}>
+                  <option value="">{t("Limite: todos")}</option>
+                  <option value="Forbidden">{t("Proibida")}</option>
+                  <option value="Limited">{t("Limitada")}</option>
+                  <option value="Semi-Limited">{t("Semi-limitada")}</option>
+                </select>
+              )}
               <select value={filtros.sort} onChange={(e) => atualizar({ sort: e.target.value as SortKey })} aria-label={t("Ordem")}>
                 <option value="name">{t("Ordem: nome")}</option>
                 <option value="popular">{t("Mais populares")}</option>
@@ -800,6 +861,19 @@ export default function DeckEditor({ onBack, inicial = {} }: { onBack: () => voi
           </Lateral>
         </div>
       )}
-    </ScreenShell>
+      </ScreenShell>
+      {escolhendoTeste && <TestarDialog opcoes={testes} onEscolher={abrirTeste} onCancel={() => setEscolhendoTeste(false)} />}
+      {pendente && (
+        <div className="overlay" onClick={() => setPendente(null)}>
+          <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="salvar-antes" onClick={(e) => e.stopPropagation()}>
+            <p id="salvar-antes">{t("Algumas alterações foram feitas, deseja salvar?")}</p>
+            <div className="dialog-actions">
+              <button className="ghost-btn" onClick={() => responderPendente(false)}>{t("Não")}</button>
+              <button className="ghost-btn de-salvar" autoFocus onClick={() => responderPendente(true)}>{t("Sim")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

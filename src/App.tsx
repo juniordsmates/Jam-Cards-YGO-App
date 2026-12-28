@@ -18,7 +18,7 @@ import type { TesteCombo } from "./screens/Simulador";
 import type { ComboTeste } from "./screens/TesteJogo";
 import type { DeckTemporario } from "./db/decks";
 import ExitDialog from "./components/ExitDialog";
-import TestarDialog, { type ModoTeste } from "./components/TestarDialog";
+import TestarDialog, { TESTES_DO_COMBO, type ModoTeste } from "./components/TestarDialog";
 import AvisoConquista from "./components/AvisoConquista";
 import ZoomCarta from "./components/ZoomCarta";
 import MenuCarta from "./components/MenuCarta";
@@ -255,7 +255,7 @@ export default function App() {
       <ContaDialog />
       <RespostasDialog />
 
-      {testando && <TestarDialog onEscolher={escolherTeste} onCancel={() => setTestando(null)} />}
+      {testando && <TestarDialog opcoes={TESTES_DO_COMBO} onEscolher={escolherTeste} onCancel={() => setTestando(null)} />}
 
       {confirmingExit && (
         <ExitDialog

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { contaAtual } from "./conta";
-import { legalIn, type GameFormat } from "./legality";
+import { banIn, releasedIn, type FormatoDeck, type GameFormat } from "./legality";
 import { supabase } from "./supabase";
 import { categoryOf, type Card } from "./types";
 import type { Passo } from "./motor";
@@ -8,7 +8,8 @@ import { t, LOCALE } from "../i18n";
 
 // Decks do Editor de Deck: guardados neste dispositivo e, com conta, também na conta (tabela decks).
 // Regras: Main 40–60, Extra até 15, Side até 15, até 3 cópias por carta (somando as três partes),
-// e o limite da banlist do formato escolhido (proibida 0, limitada 1, semi-limitada 2).
+// e o limite da banlist do formato escolhido (proibida 0, limitada 1, semi-limitada 2). No Genesys não
+// há banlist: o deck inteiro (as três partes) soma até 100 pontos, sem monstros Link e Pêndulo.
 // Um deck por nome: salvar com um nome que já existe salva por cima dele (aqui e na conta).
 
 export type Parte = "main" | "extra" | "side";
@@ -16,7 +17,20 @@ export type Parte = "main" | "extra" | "side";
 /** Deck montado para testar um combo, ainda fora de Meus decks */
 export type DeckTemporario = Pick<Deck, "nome" | "main" | "extra" | "side">;
 
-export interface Deck {
+/** Estoque de cartas (Minha Coleção) no editor: não aplicar, listar todas ou só as que possuo */
+export type Estoque = "nao" | "todas" | "possuo";
+
+/** Opções do editor guardadas com o deck, só neste dispositivo (a conta guarda nome e cartas) */
+export interface OpcoesDeck {
+  formato: FormatoDeck;
+  estoque: Estoque;
+  /** "Desativar limite de cartas não lançadas": aceita cartas que ainda não saíram no formato */
+  naoLancadas: boolean;
+}
+
+export const OPCOES_PADRAO: OpcoesDeck = { formato: "TCG", estoque: "nao", naoLancadas: true };
+
+export interface Deck extends Partial<OpcoesDeck> {
   id: string;
   nome: string;
   main: number[];
@@ -92,7 +106,7 @@ export const deckComNome = (nome: string, exceto?: string) =>
  * Cria um deck. Se já existe um com o mesmo nome, não duplica: com conteúdo (`base`), salva por
  * cima do existente; sem conteúdo (botão Novo), só devolve o existente.
  */
-export function criarDeck(nome: string, base?: Pick<Deck, "main" | "extra" | "side">, temporario = false): Deck {
+export function criarDeck(nome: string, base?: Pick<Deck, "main" | "extra" | "side" | "formato">, temporario = false): Deck {
   const existente = deckComNome(nome.trim() || t("Deck sem nome"));
   if (existente) return base ? salvarDeck({ ...existente, ...base }) : existente;
   const deck: Deck = {
@@ -115,6 +129,10 @@ export function salvarDeck(deck: Deck) {
   void sincronizar(atual);
   return atual;
 }
+
+/** Muda as opções do deck salvo, sem mexer nas cartas nem na data do salvamento */
+export const definirOpcoes = (id: string, opcoes: Partial<OpcoesDeck>) =>
+  gravar({ ...estado, decks: estado.decks.map((d) => (d.id === id ? { ...d, ...opcoes } : d)) });
 
 export function excluirDeck(id: string) {
   const deck = estado.decks.find((d) => d.id === id);
@@ -198,35 +216,43 @@ export function trazerDecksDaConta(): Promise<number> {
 /** Monstros de Fusão, Sincro, Xyz e Link vão para o Extra Deck */
 export const ehExtra = (c: Card) => /^(fusion|synchro|xyz|link)/.test(c.frame);
 
-/** Cópias permitidas pela banlist do formato */
-export function copiasPermitidas(c: Card, formato: GameFormat): number {
-  if (!legalIn(c, formato)) return 0;
-  const ban = formato === "TCG" ? c.ban?.tcg : c.ban?.ocg;
-  return ban === "Limited" ? 1 : ban === "Semi-Limited" ? 2 : 3;
-}
+/** Teto de pontos padrão de um deck no Genesys (um evento pode usar outro) */
+export const TETO_GENESYS = 100;
 
-/** Máximo de cópias por carta: a banlist do formato ou, com o limite desativado, só a regra do jogo (3) */
-const maximoDe = (c: Card, formato: GameFormat, semLimite: boolean) => (semLimite ? 3 : copiasPermitidas(c, formato));
+/**
+ * Cópias permitidas pela lista do formato. `naoLancadas`: "Desativar limite de cartas não lançadas" no
+ * editor (não confere se a carta saiu no formato; a banlist continua valendo).
+ */
+export function copiasPermitidas(c: Card, formato: FormatoDeck, naoLancadas = false): number {
+  if (c.frame === "skill" || c.frame === "token" || (!naoLancadas && !releasedIn(c, formato))) return 0;
+  const ban = banIn(c, formato);
+  return ban === "Forbidden" ? 0 : ban === "Limited" ? 1 : ban === "Semi-Limited" ? 2 : 3;
+}
 
 export const copias = (deck: Pick<Deck, Parte>, id: number) => [...deck.main, ...deck.extra, ...deck.side].filter((x) => x === id).length;
 
-/**
- * Por que a carta não pode entrar nesta parte agora (ou null se pode). `semLimite`: "Desativar
- * limite de cartas" no editor (sem banlist e sem conferir se a carta saiu no formato).
- */
-export function motivoBloqueio(deck: Deck, c: Card, parte: Parte, formato: GameFormat, semLimite = false): string | null {
+/** Por que a carta não cabe nesta parte (ou null se cabe), sem olhar a lista do formato */
+export function motivoParte(deck: Pick<Deck, Parte>, c: Card, parte: Parte): string | null {
   if (c.frame === "skill" || c.frame === "token") return t("Cartas de Habilidade e Fichas não entram em decks.");
   if (parte === "main" && ehExtra(c)) return t("Monstros de Fusão, Sincro, Xyz e Link vão para o Extra Deck.");
   if (parte === "extra" && !ehExtra(c)) return t("Só monstros de Fusão, Sincro, Xyz e Link vão para o Extra Deck.");
   if (deck[parte].length >= LIMITES[parte][1]) return t("O {0} já tem o máximo de {1} cartas.", [parte === "main" ? t("Main Deck") : parte === "extra" ? t("Extra Deck") : t("Side Deck"), LIMITES[parte][1]]);
-  const max = maximoDe(c, formato, semLimite);
-  if (copias(deck, c.id) >= max)
-    return semLimite ? t("Máximo de 3 cópias por carta.") : max === 0 ? t("Carta proibida ou não lançada no {0}.", [formato]) : t("Limite de {0} {1} no {2}.", [max, max === 1 ? t("cópia") : t("cópias"), formato]);
   return null;
 }
 
-/** Avisos do deck inteiro (tamanho e cartas acima do limite da banlist) */
-export function avisos(deck: Deck, byId: Map<number, Card>, formato: GameFormat, semLimite = false): string[] {
+/** Por que a carta não pode entrar nesta parte agora: a parte ou o limite de cópias (ou null se pode) */
+export function motivoBloqueio(deck: Pick<Deck, Parte>, c: Card, parte: Parte, formato: FormatoDeck, naoLancadas = false): string | null {
+  const motivo = motivoParte(deck, c, parte);
+  if (motivo) return motivo;
+  const max = copiasPermitidas(c, formato, naoLancadas);
+  if (max === 0 && formato === "Genesys" && banIn(c, formato)) return t("Monstros Link e Pêndulo não entram no Genesys.");
+  if (copias(deck, c.id) >= max)
+    return max === 0 ? t("Carta proibida ou não lançada no {0}.", [formato]) : t("Limite de {0} {1} no {2}.", [max, max === 1 ? t("cópia") : t("cópias"), formato]);
+  return null;
+}
+
+/** Avisos do deck inteiro (tamanho e cartas acima do limite da lista do formato) */
+export function avisos(deck: Deck, byId: Map<number, Card>, formato: FormatoDeck, naoLancadas = false): string[] {
   const out: string[] = [];
   if (deck.main.length < LIMITES.main[0] && !deck.temporario) out.push(t("Main Deck com {0} cartas (mínimo 40).", [deck.main.length]));
   const vistos = new Set<number>();
@@ -235,8 +261,8 @@ export function avisos(deck: Deck, byId: Map<number, Card>, formato: GameFormat,
     vistos.add(id);
     const c = byId.get(id);
     if (!c) continue;
-    const max = maximoDe(c, formato, semLimite);
-    if (copias(deck, id) > max) out.push(t("{0}: {1} cópias (máximo {2}{3}).", [c.namePt ?? c.name, copias(deck, id), max, semLimite ? t(" por carta") : t(" no {0}", [formato])]));
+    const max = copiasPermitidas(c, formato, naoLancadas);
+    if (copias(deck, id) > max) out.push(t("{0}: {1} cópias (máximo {2}{3}).", [c.namePt ?? c.name, copias(deck, id), max, t(" no {0}", [formato])]));
   }
   return out;
 }

@@ -293,7 +293,6 @@ export default function CardSearch({
                 findCard={findCard}
                 isArchetype={(name) => archetypeSet.has(name.toLowerCase())}
                 meta={db.extras?.meta}
-                genesys={db.extras?.genesys}
                 relations={relations}
                 cards={db.cards}
                 byId={byId}
