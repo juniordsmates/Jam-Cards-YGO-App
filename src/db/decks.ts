@@ -46,6 +46,8 @@ export interface Deck extends Partial<OpcoesDeck> {
 interface Estado {
   decks: Deck[];
   padrao?: string;
+  /** ids na conta de decks excluídos aqui e ainda não apagados lá (sem rede ou sem login) */
+  excluidos?: string[];
 }
 
 const STORAGE = "cartas-decks";
@@ -64,7 +66,7 @@ function semRepetidos(e: Estado): Estado {
   const decks = e.decks.filter((d) => porNome.get(chaveNome(d.nome))?.id === d.id).map((d) => porNome.get(chaveNome(d.nome))!);
   if (decks.length === e.decks.length) return e;
   const padrao = e.decks.find((d) => d.id === e.padrao);
-  return { decks, padrao: padrao ? porNome.get(chaveNome(padrao.nome))?.id : decks[0]?.id };
+  return { ...e, decks, padrao: padrao ? porNome.get(chaveNome(padrao.nome))?.id : decks[0]?.id };
 }
 
 function ler(): Estado {
@@ -137,8 +139,8 @@ export const definirOpcoes = (id: string, opcoes: Partial<OpcoesDeck>) =>
 export function excluirDeck(id: string) {
   const deck = estado.decks.find((d) => d.id === id);
   const decks = estado.decks.filter((d) => d.id !== id);
-  gravar({ decks, padrao: estado.padrao === id ? decks[0]?.id : estado.padrao });
-  if (deck?.contaId) void supabase()?.from("decks").delete().eq("id", deck.contaId);
+  gravar({ ...estado, decks, padrao: estado.padrao === id ? decks[0]?.id : estado.padrao });
+  if (deck?.contaId) void excluirDaConta(deck.contaId);
 }
 
 export const definirPadrao = (id: string) => gravar({ ...estado, padrao: id });
@@ -153,14 +155,34 @@ const emFila = <T>(f: () => Promise<T>): Promise<T> => {
   return p;
 };
 
-const vincular = (id: string, contaId: string) =>
+/** Guarda o id da conta no deck local; se ele foi excluído durante o envio, sai também da conta */
+function vincular(id: string, contaId: string) {
+  if (!estado.decks.some((d) => d.id === id)) return void excluirDaConta(contaId);
   gravar({ ...estado, decks: estado.decks.map((d) => (d.id === id ? { ...d, contaId } : d)) });
+}
+
+/** Anota a exclusão e apaga na conta; se não der agora, a próxima sincronização tenta de novo */
+function excluirDaConta(contaId: string) {
+  gravar({ ...estado, excluidos: [...(estado.excluidos ?? []), contaId] });
+  return emFila(apagarExcluidos);
+}
+
+async function apagarExcluidos() {
+  const sb = supabase();
+  const ids = estado.excluidos ?? [];
+  if (!sb || !contaAtual() || !ids.length) return;
+  const { error } = await sb.from("decks").delete().in("id", ids);
+  if (!error) gravar({ ...estado, excluidos: estado.excluidos?.filter((id) => !ids.includes(id)) });
+}
+
+const foiExcluido = (contaId: string) => !!estado.excluidos?.includes(contaId);
 
 /** Copia o deck para a conta (se houver login); guarda o id da conta no deck local */
 function sincronizar(deck: Deck) {
   return emFila(async () => {
     const sb = supabase();
     if (!sb || !contaAtual()) return;
+    await apagarExcluidos();
     // lê de novo: o deck pode ter ganhado o id da conta numa sincronização anterior da fila
     const atual = estado.decks.find((d) => d.id === deck.id);
     if (!atual) return;
@@ -169,7 +191,7 @@ function sincronizar(deck: Deck) {
     if (!contaId) {
       // já existe na conta um deck com esse nome (de outro computador): salva por cima dele
       const { data } = await sb.from("decks").select("id, nome");
-      contaId = (data ?? []).find((d) => chaveNome(d.nome) === chaveNome(atual.nome))?.id;
+      contaId = (data ?? []).find((d) => !foiExcluido(d.id) && chaveNome(d.nome) === chaveNome(atual.nome))?.id;
     }
     if (contaId) {
       await sb.from("decks").update(dados).eq("id", contaId);
@@ -190,11 +212,13 @@ export function trazerDecksDaConta(): Promise<number> {
   return emFila(async () => {
     const sb = supabase();
     if (!sb || !contaAtual()) return 0;
+    await apagarExcluidos();
     const { data } = await sb.from("decks").select("id, nome, main, extra, side, atualizado_em").order("atualizado_em", { ascending: false });
     let decks = [...estado.decks];
     const repetidos: string[] = [];
     let novos = 0;
     for (const r of data ?? []) {
+      if (foiExcluido(r.id)) continue;
       const local = decks.find((d) => d.contaId === r.id) ?? decks.find((d) => chaveNome(d.nome) === chaveNome(r.nome));
       if (!local) {
         decks.push({ id: novoId(), nome: r.nome, main: r.main, extra: r.extra, side: r.side, contaId: r.id, atualizadoEm: r.atualizado_em });

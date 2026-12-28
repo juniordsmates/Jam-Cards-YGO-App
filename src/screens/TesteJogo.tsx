@@ -1023,6 +1023,7 @@ export default function TesteJogo({
             {!op.mao.length && <span className="tags-note">{tr("Mão do oponente vazia: use “+ Carta do oponente” para adicionar o que ele pode ter.")}</span>}
           </div>
         )}
+        <div className="tj-campo-area">
         <div className="tj-campo">
           {avancado && (
             <>
@@ -1062,6 +1063,7 @@ export default function TesteJogo({
             {MAGIAS.map((z) => zona(z))}
             {zona("deck")}
           </div>
+        </div>
         </div>
         <div className="tj-mao-linha">
         <div className="tj-mao" onDragOver={(e) => e.preventDefault()} onDrop={soltar("mao")} onClick={() => selecionada && colocar(selecionada, "mao")} data-zona="mao">
